@@ -102,6 +102,9 @@ const PRODUCTS = [
   { name: "رول فالنتينو", price: null },
 ];
 
+// المشروبات اللي تظهر كأزرار (لو فاضية، العميل بيكتب المشروب بنفسه)
+const DRINKS = [];
+
 // رابط Google Apps Script (Web app URL) — شوف README.md
 const SHEET_URL = "https://script.google.com/macros/s/AKfycbzashFToGG8JlfE8s7xw_U1Xui7SYn5U2OuNbrLDt8Oonzb6LERnqwXlWD3zhz6kr-8MQ/exec";
 /* ===================================== */
@@ -251,6 +254,34 @@ async function run() {
       { label: "➕ أضيف صنف", value: true },
       { label: "✔️ كده تمام", value: false }
     ]);
+  }
+
+  // المشروب (اختياري)
+  await bot("تحب تضيف مشروب؟ 🥤");
+  let drink = await choose(
+    [
+      ...DRINKS.map(d => ({ label: d, value: d })),
+      ...(DRINKS.length ? [{ label: "✏️ مشروب تاني", value: "other" }] : []),
+      { label: "لا، شكرًا", value: "" }
+    ],
+    { allowText: true, placeholder: "اكتب اسم المشروب" }
+  );
+  if (drink === "other") {
+    await bot("اكتب اسم المشروب ✍️");
+    drink = await ask("اسم المشروب", v => v.length >= 2 || "اكتب اسم المشروب من فضلك");
+  }
+  if (drink) {
+    await bot(`عاوز كام ${drink}؟`);
+    const dq = await choose(
+      [1, 2, 3, 4, 5].map(n => ({ label: String(n), value: n })),
+      {
+        allowText: true, placeholder: "أو اكتب العدد",
+        validate: v => { const n = +toEn(v); return (Number.isInteger(n) && n > 0 && n < 100) || "اكتب رقم من 1 لـ 99"; },
+        map: v => +toEn(v)
+      }
+    );
+    order.items.push({ name: drink, price: null, qty: dq });
+    await bot(`تمام ✅ ${dq} × ${drink}`);
   }
 
   // الملخص
