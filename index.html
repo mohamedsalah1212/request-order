@@ -90,10 +90,16 @@
 const SHOP_NAME = "متجر قسم الهندسة الكهربية ⚡";
 const CURRENCY = "ج.م";
 
+// المنيو — لو عايز تحط سعر اكتبه مكان null (مثلًا price: 25)
 const PRODUCTS = [
-  { name: "منتج 1", price: 100 },
-  { name: "منتج 2", price: 150 },
-  { name: "منتج 3", price: 200 },
+  { name: "فول", price: null },
+  { name: "فول اسكندراني", price: null },
+  { name: "فول مخصوص", price: null },
+  { name: "بطاطس شيدر", price: null },
+  { name: "بطاطس كاتشب مايونيز", price: null },
+  { name: "رول بطاطس كاتشب مايونيز", price: null },
+  { name: "رول بطاطس تومية", price: null },
+  { name: "رول فالنتينو", price: null },
 ];
 
 // رابط Google Apps Script (Web app URL) — شوف README.md
@@ -215,11 +221,18 @@ async function run() {
   // الأصناف
   let more = true;
   while (more) {
-    await bot(order.items.length ? "تحب تضيف إيه؟" : `أهلاً يا ${order.name} 😊\nتحب تطلب إيه؟ اختار من المنيو أو اكتب اسم الصنف 👇`);
-    const product = await choose(
-      PRODUCTS.map(p => ({ label: `${p.name} — ${p.price} ${CURRENCY}`, value: p })),
+    await bot(order.items.length ? "تحب تضيف إيه؟" : `أهلاً يا ${order.name} 😊\nتحب تطلب إيه؟ 👇`);
+    let product = await choose(
+      [
+        ...PRODUCTS.map(p => ({ label: p.price != null ? `${p.name} — ${p.price} ${CURRENCY}` : p.name, value: p })),
+        { label: "✏️ حاجة تانية", value: "other" }
+      ],
       { allowText: true, placeholder: "أو اكتب اسم الصنف", map: v => ({ name: v, price: null }) }
     );
+    if (product === "other") {
+      await bot("اكتب اسم الصنف اللي عاوزه ✍️");
+      product = await ask("اسم الصنف", v => v.length >= 2 || "اكتب اسم الصنف من فضلك", v => ({ name: v, price: null }));
+    }
 
     await bot(`عاوز كام من ${product.name}؟`);
     const qty = await choose(
@@ -248,8 +261,8 @@ async function run() {
   const total = priced.reduce((s, i) => s + i.price * i.qty, 0);
   const hasUnpriced = priced.length < order.items.length;
   const totalLine = priced.length
-    ? `💰 الإجمالي: ${total} ${CURRENCY}` + (hasUnpriced ? " (+ أصناف هيتحدد سعرها)" : "")
-    : "💰 السعر هيتحدد بعد التأكيد";
+    ? `\n\n💰 الإجمالي: ${total} ${CURRENCY}` + (hasUnpriced ? " (+ أصناف هيتحدد سعرها)" : "")
+    : "";
 
   const summary =
 `🛒 طلب جديد
@@ -257,9 +270,7 @@ async function run() {
 👤 الاسم: ${order.name}
 
 📦 الطلبات:
-${lines.join("\n")}
-
-${totalLine}`;
+${lines.join("\n")}${totalLine}`;
 
   await bot("ده ملخص طلبك 👇");
   await bot(summary);
