@@ -96,8 +96,6 @@ const PRODUCTS = [
   { name: "منتج 3", price: 200 },
 ];
 
-const PAYMENTS = ["كاش عند الاستلام", "فودافون كاش", "إنستاباي"];
-
 // رابط Google Apps Script (Web app URL) — شوف README.md
 const SHEET_URL = "https://script.google.com/macros/s/AKfycbzashFToGG8JlfE8s7xw_U1Xui7SYn5U2OuNbrLDt8Oonzb6LERnqwXlWD3zhz6kr-8MQ/exec";
 /* ===================================== */
@@ -214,17 +212,10 @@ async function run() {
   await bot("هاخد طلبك في أقل من دقيقة. اسم حضرتك إيه؟");
   order.name = await ask("اكتب اسمك", v => v.length >= 2 || "اكتب اسمك من فضلك 🙏");
 
-  await bot(`أهلاً يا ${order.name} 😊\nرقم موبايلك كام؟`);
-  order.phone = await ask(
-    "01xxxxxxxxx",
-    v => /^01[0125]\d{8}$/.test(toEn(v).replace(/\s/g, "")) || "الرقم ده مش مظبوط، اكتبه ١١ رقم ويبدأ بـ 01",
-    v => toEn(v).replace(/\s/g, "")
-  );
-
   // الأصناف
   let more = true;
   while (more) {
-    await bot(order.items.length ? "تحب تضيف إيه؟" : "تحب تطلب إيه؟ اختار من المنيو أو اكتب اسم الصنف 👇");
+    await bot(order.items.length ? "تحب تضيف إيه؟" : `أهلاً يا ${order.name} 😊\nتحب تطلب إيه؟ اختار من المنيو أو اكتب اسم الصنف 👇`);
     const product = await choose(
       PRODUCTS.map(p => ({ label: `${p.name} — ${p.price} ${CURRENCY}`, value: p })),
       { allowText: true, placeholder: "أو اكتب اسم الصنف", map: v => ({ name: v, price: null }) }
@@ -249,15 +240,6 @@ async function run() {
     ]);
   }
 
-  await bot("العنوان بالتفصيل؟ 📍\n(المنطقة، الشارع، رقم العمارة والدور)");
-  order.address = await ask("اكتب العنوان", v => v.length >= 8 || "محتاج العنوان بتفاصيل أكتر شوية عشان المندوب يوصل 🙏");
-
-  await bot("هتدفع إزاي؟ 💳");
-  order.payment = await choose(PAYMENTS.map(p => ({ label: p, value: p })));
-
-  await bot("في أي ملاحظات على الطلب؟");
-  order.notes = await choose([{ label: "لا، شكرًا", value: "" }], { allowText: true, placeholder: "اكتب ملاحظتك" });
-
   // الملخص
   const lines = order.items.map((i, n) =>
     `${n + 1}. ${i.name} × ${i.qty}` + (i.price != null ? `  =  ${i.price * i.qty} ${CURRENCY}` : "")
@@ -273,14 +255,11 @@ async function run() {
 `🛒 طلب جديد
 
 👤 الاسم: ${order.name}
-📞 الموبايل: ${order.phone}
-📍 العنوان: ${order.address}
 
 📦 الطلبات:
 ${lines.join("\n")}
 
-${totalLine}
-💳 الدفع: ${order.payment}` + (order.notes ? `\n📝 ملاحظات: ${order.notes}` : "");
+${totalLine}`;
 
   await bot("ده ملخص طلبك 👇");
   await bot(summary);
@@ -295,12 +274,8 @@ ${totalLine}
   // يبعت الطلب للشيت، ولو فشل يدّي فرصة يحاول تاني
   const data = {
     name: order.name,
-    phone: order.phone,
-    address: order.address,
     items: order.items.map(i => `${i.name} × ${i.qty}`).join(" | "),
-    total: priced.length ? total : "",
-    payment: order.payment,
-    notes: order.notes
+    total: priced.length ? total : ""
   };
   while (true) {
     try {
@@ -313,7 +288,7 @@ ${totalLine}
     }
   }
 
-  await bot(`تم استلام طلبك يا ${order.name} 🎉\nهنتواصل معاك على ${order.phone} لتأكيد الطلب 🙏`);
+  await bot(`تم استلام طلبك يا ${order.name} 🎉 🙏`);
   await choose([{ label: "🛒 طلب جديد", value: true }]);
   chat.innerHTML = ""; choicesBox = null; run();
 }
