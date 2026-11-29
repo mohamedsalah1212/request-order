@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>اطلب من خلال الشات</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: "Segoe UI", Tahoma, sans-serif;
+    background: #dfe5e9; display: flex; justify-content: center;
+  }
+  .app {
+    width: 100%; max-width: 480px; height: 100%;
+    display: flex; flex-direction: column; background: #efeae2;
+    box-shadow: 0 0 30px rgba(0,0,0,.12);
+  }
+  header {
+    background: #075e54; color: #fff; padding: 12px 16px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .avatar {
+    width: 42px; height: 42px; border-radius: 50%; background: #25d366;
+    display: grid; place-items: center; font-size: 22px;
+  }
+  header h1 { margin: 0; font-size: 17px; }
+  header small { opacity: .8; font-size: 13px; }
+
+  #chat { flex: 1; overflow-y: auto; padding: 16px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .msg {
+    max-width: 82%; padding: 9px 12px; border-radius: 12px; font-size: 15px;
+    line-height: 1.6; white-space: pre-wrap; word-wrap: break-word;
+    box-shadow: 0 1px 1px rgba(0,0,0,.08); animation: pop .18s ease-out;
+  }
+  .bot  { background: #fff; align-self: flex-start; border-top-right-radius: 3px; }
+  .user { background: #d9fdd3; align-self: flex-end; border-top-left-radius: 3px; }
+  @keyframes pop { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  .typing { display: flex; gap: 4px; padding: 12px 14px; }
+  .typing span {
+    width: 7px; height: 7px; border-radius: 50%; background: #9ca3af;
+    animation: blink 1s infinite;
+  }
+  .typing span:nth-child(2) { animation-delay: .15s; }
+  .typing span:nth-child(3) { animation-delay: .3s; }
+  @keyframes blink { 0%,80%,100% { opacity: .3; } 40% { opacity: 1; } }
+
+  .choices { display: flex; flex-wrap: wrap; gap: 6px; align-self: flex-start; max-width: 92%; margin: 2px 0 6px; }
+  .choices button, .choices a {
+    background: #fff; color: #075e54; border: 1.5px solid #25d366;
+    padding: 8px 14px; border-radius: 20px; font-size: 14px; font-family: inherit;
+    cursor: pointer; text-decoration: none; transition: .15s;
+  }
+  .choices button:hover, .choices a:hover { background: #25d366; color: #fff; }
+  .choices a.primary { background: #25d366; color: #fff; font-weight: 700; }
+
+  form { display: flex; gap: 8px; padding: 10px; background: #f0f0f0; }
+  #input {
+    flex: 1; padding: 12px 16px; border: none; border-radius: 24px;
+    font-size: 15px; font-family: inherit; outline: none;
+  }
+  #input:disabled { background: #e5e7eb; }
+  #sendBtn {
+    width: 48px; height: 48px; border-radius: 50%; border: none;
+    background: #25d366; color: #fff; font-size: 20px; cursor: pointer;
+  }
+  #sendBtn:disabled { background: #9ca3af; cursor: default; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header>
+    <div class="avatar">🛒</div>
+    <div>
+      <h1 id="shopName">المتجر</h1>
+      <small>بيرد فورًا</small>
+    </div>
+  </header>
+  <div id="chat"></div>
+  <form id="form">
+    <input id="input" autocomplete="off" disabled placeholder="...">
+    <button id="sendBtn" disabled>➤</button>
+  </form>
+</div>
+
+<script>
+/* ============ ✏️ عدّل هنا ============ */
+const SHOP_NAME = "اسم المتجر";
+const WHATSAPP_NUMBER = "20XXXXXXXXXX"; // 01012345678 تبقى 201012345678
+const CURRENCY = "ج.م";
+
+const PRODUCTS = [
+  { name: "منتج 1", price: 100 },
+  { name: "منتج 2", price: 150 },
+  { name: "منتج 3", price: 200 },
+];
+
+const PAYMENTS = ["كاش عند الاستلام", "فودافون كاش", "إنستاباي"];
+
+// رابط Google Apps Script (Web app URL) — شوف README.md
+const SHEET_URL = "";
+/* ===================================== */
+
+// يبعت الطلب لـ Google Sheet (مرة واحدة لكل طلب)
+function saveToSheet(data) {
+  if (!SHEET_URL) return;
+  fetch(SHEET_URL, {
+    method: "POST",
+    mode: "no-cors",
+    keepalive: true,
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(data)
+  }).catch(() => {});
+}
+
+const chat = document.getElementById("chat");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("sendBtn");
+document.getElementById("shopName").textContent = SHOP_NAME;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const toEn = s => s.replace(/[٠-٩]/g, d => d.charCodeAt(0) - 1632);
+const scroll = () => chat.scrollTop = chat.scrollHeight;
+
+let pending = null;      // السؤال اللي مستني رد مكتوب
+let choicesBox = null;   // الأزرار المعروضة حاليًا
+
+function addMsg(text, who) {
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  div.textContent = text;
+  chat.appendChild(div);
+  scroll();
+}
+
+async function bot(text) {
+  const t = document.createElement("div");
+  t.className = "msg bot typing";
+  t.innerHTML = "<span></span><span></span><span></span>";
+  chat.appendChild(t); scroll();
+  await sleep(400 + Math.min(text.length * 12, 900));
+  t.remove();
+  addMsg(text, "bot");
+}
+
+function setInput(on, placeholder = "") {
+  input.disabled = sendBtn.disabled = !on;
+  input.placeholder = on ? placeholder : "اختار من الأزرار فوق 👆";
+  if (on) input.focus();
+}
+
+function clearChoices() {
+  if (choicesBox) { choicesBox.remove(); choicesBox = null; }
+}
+
+/*
+  choose: يعرض أزرار، واختياري يسمح بالكتابة
+  options: [{label, value}]
+  opts: { allowText, placeholder, validate(v) => true | "رسالة خطأ", map(v) }
+*/
+function choose(options, opts = {}) {
+  return new Promise(resolve => {
+    clearChoices();
+    if (options.length) {
+      choicesBox = document.createElement("div");
+      choicesBox.className = "choices";
+      options.forEach(o => {
+        const b = document.createElement("button");
+        b.textContent = o.label;
+        b.onclick = () => {
+          clearChoices(); pending = null; setInput(false);
+          addMsg(o.label, "user");
+          resolve(o.value);
+        };
+        choicesBox.appendChild(b);
+      });
+      chat.appendChild(choicesBox); scroll();
+    }
+    if (opts.allowText) {
+      pending = { ...opts, resolve };
+      setInput(true, opts.placeholder || "اكتب هنا...");
+    } else {
+      pending = null; setInput(false);
+    }
+  });
+}
+
+const ask = (placeholder, validate, map) =>
+  choose([], { allowText: true, placeholder, validate, map });
+
+document.getElementById("form").onsubmit = async e => {
+  e.preventDefault();
+  const v = input.value.trim();
+  if (!v || !pending) return;
+  const p = pending;
+  input.value = "";
+  addMsg(v, "user");
+  const ok = p.validate ? p.validate(v) : true;
+  if (ok !== true) {
+    setInput(false);
+    await bot(ok);
+    setInput(true, p.placeholder);
+    return;
+  }
+  clearChoices(); pending = null; setInput(false);
+  p.resolve(p.map ? p.map(v) : v);
+};
+
+/* ============ سيناريو المحادثة ============ */
+async function run() {
+  const order = { items: [] };
+
+  await bot(`أهلاً بيك في ${SHOP_NAME} 👋`);
+  await bot("هاخد طلبك في أقل من دقيقة. اسم حضرتك إيه؟");
+  order.name = await ask("اكتب اسمك", v => v.length >= 2 || "اكتب اسمك من فضلك 🙏");
+
+  await bot(`أهلاً يا ${order.name} 😊\nرقم موبايلك كام؟`);
+  order.phone = await ask(
+    "01xxxxxxxxx",
+    v => /^01[0125]\d{8}$/.test(toEn(v).replace(/\s/g, "")) || "الرقم ده مش مظبوط، اكتبه ١١ رقم ويبدأ بـ 01",
+    v => toEn(v).replace(/\s/g, "")
+  );
+
+  // الأصناف
+  let more = true;
+  while (more) {
+    await bot(order.items.length ? "تحب تضيف إيه؟" : "تحب تطلب إيه؟ اختار من المنيو أو اكتب اسم الصنف 👇");
+    const product = await choose(
+      PRODUCTS.map(p => ({ label: `${p.name} — ${p.price} ${CURRENCY}`, value: p })),
+      { allowText: true, placeholder: "أو اكتب اسم الصنف", map: v => ({ name: v, price: null }) }
+    );
+
+    await bot(`عاوز كام من ${product.name}؟`);
+    const qty = await choose(
+      [1, 2, 3, 4, 5].map(n => ({ label: String(n), value: n })),
+      {
+        allowText: true, placeholder: "أو اكتب العدد",
+        validate: v => { const n = +toEn(v); return (Number.isInteger(n) && n > 0 && n < 100) || "اكتب رقم من 1 لـ 99"; },
+        map: v => +toEn(v)
+      }
+    );
+
+    order.items.push({ ...product, qty });
+    await bot(`تمام ✅ ${qty} × ${product.name}`);
+    await bot("تحب تضيف حاجة تانية؟");
+    more = await choose([
+      { label: "➕ أضيف صنف", value: true },
+      { label: "✔️ كده تمام", value: false }
+    ]);
+  }
+
+  await bot("العنوان بالتفصيل؟ 📍\n(المنطقة، الشارع، رقم العمارة والدور)");
+  order.address = await ask("اكتب العنوان", v => v.length >= 8 || "محتاج العنوان بتفاصيل أكتر شوية عشان المندوب يوصل 🙏");
+
+  await bot("هتدفع إزاي؟ 💳");
+  order.payment = await choose(PAYMENTS.map(p => ({ label: p, value: p })));
+
+  await bot("في أي ملاحظات على الطلب؟");
+  order.notes = await choose([{ label: "لا، شكرًا", value: "" }], { allowText: true, placeholder: "اكتب ملاحظتك" });
+
+  // الملخص
+  const lines = order.items.map((i, n) =>
+    `${n + 1}. ${i.name} × ${i.qty}` + (i.price != null ? `  =  ${i.price * i.qty} ${CURRENCY}` : "")
+  );
+  const priced = order.items.filter(i => i.price != null);
+  const total = priced.reduce((s, i) => s + i.price * i.qty, 0);
+  const hasUnpriced = priced.length < order.items.length;
+  const totalLine = priced.length
+    ? `💰 الإجمالي: ${total} ${CURRENCY}` + (hasUnpriced ? " (+ أصناف هيتحدد سعرها)" : "")
+    : "💰 السعر هيتحدد بعد التأكيد";
+
+  const summary =
+`🛒 *طلب جديد*
+
+👤 الاسم: ${order.name}
+📞 الموبايل: ${order.phone}
+📍 العنوان: ${order.address}
+
+📦 *الطلبات:*
+${lines.join("\n")}
+
+${totalLine}
+💳 الدفع: ${order.payment}` + (order.notes ? `\n📝 ملاحظات: ${order.notes}` : "");
+
+  await bot("ده ملخص طلبك 👇");
+  await bot(summary.replace(/\*/g, ""));
+  await bot("لو كله تمام دوس على الزرار، وهيفتحلك الواتساب والطلب مكتوب جاهز، وانت بس تدوس إرسال ✅");
+
+  // زرار الإرسال لينك مباشر عشان المتصفح ما يمنعش فتح الواتساب
+  clearChoices();
+  choicesBox = document.createElement("div");
+  choicesBox.className = "choices";
+  const wa = document.createElement("a");
+  wa.className = "primary";
+  wa.textContent = "📲 ابعت الطلب على واتساب";
+  wa.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(summary)}`;
+  wa.target = "_blank"; wa.rel = "noopener";
+  let saved = false;
+  wa.onclick = () => {
+    if (!saved) {
+      saved = true;
+      saveToSheet({
+        name: order.name,
+        phone: order.phone,
+        address: order.address,
+        items: order.items.map(i => `${i.name} × ${i.qty}`).join(" | "),
+        total: priced.length ? total : "",
+        payment: order.payment,
+        notes: order.notes
+      });
+    }
+    setTimeout(() => bot("شكرًا يا " + order.name + " 🙏 هنكلمك قريب لتأكيد الطلب"), 600);
+  };
+
+  const again = document.createElement("button");
+  again.textContent = "🔄 ابدأ من الأول";
+  again.onclick = () => { chat.innerHTML = ""; choicesBox = null; run(); };
+
+  choicesBox.append(wa, again);
+  chat.appendChild(choicesBox); scroll();
+}
+
+run();
+</script>
+</body>
+</html>
